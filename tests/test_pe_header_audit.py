@@ -3,18 +3,18 @@ import unittest
 from pathlib import Path
 from pe_header_audit import PEFormatError, inspect_bytes
 
-def fixture(magic=0x10B, machine=0x8664, raw_ptr=0x200, raw_size=0x20, nsections=1):
+def fixture(magic=0x10B, machine=0x8664, raw_ptr=0x200, raw_size=0x20, nsections=1, optional_size=0xE0):
     b = bytearray(0x240)
     b[:2] = b"MZ"
     struct.pack_into("<I", b, 0x3C, 0x80)
     b[0x80:0x84] = b"PE\0\0"
     c = 0x84
     struct.pack_into("<HH", b, c, machine, nsections)
-    struct.pack_into("<H", b, c + 16, 0xE0)
+    struct.pack_into("<H", b, c + 16, optional_size)
     o = c + 20
     struct.pack_into("<H", b, o, magic)
     struct.pack_into("<H", b, o + 68, 3)
-    s = o + 0xE0
+    s = o + optional_size
     if nsections:
         struct.pack_into("<II", b, s + 16, raw_size, raw_ptr)
     return bytes(b)
@@ -25,6 +25,13 @@ class PEHeaderTests(unittest.TestCase):
         self.assertEqual((r["machine"], r["optional_magic"], r["subsystem"]), ("x86", "0x010b", "windows-console"))
     def test_pe32_plus(self):
         self.assertEqual(inspect_bytes(fixture(magic=0x20B))["optional_magic"], "0x020b")
+    def test_optional_header_fixed_size_minimums(self):
+        for magic, minimum in ((0x10B, 96), (0x20B, 112)):
+            with self.subTest(magic=hex(magic), optional_size=minimum - 1):
+                with self.assertRaisesRegex(PEFormatError, "optional_header_too_short"):
+                    inspect_bytes(fixture(magic=magic, optional_size=minimum - 1, nsections=0))
+            with self.subTest(magic=hex(magic), optional_size=minimum):
+                self.assertTrue(inspect_bytes(fixture(magic=magic, optional_size=minimum, nsections=0))["structurally_parseable"])
     def test_zero_sections(self):
         self.assertEqual(inspect_bytes(fixture(nsections=0))["section_count"], 0)
     def test_unknown_machine_is_reported(self):
