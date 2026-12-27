@@ -40,7 +40,8 @@ def inspect_bytes(data: bytes) -> dict:
         magic = struct.unpack_from("<H", data, optional)[0]
         if magic not in (0x10B, 0x20B):
             raise PEFormatError("unsupported_optional_magic")
-        if optional_size < 70:
+        minimum_size = 96 if magic == 0x10B else 112
+        if optional_size < minimum_size:
             raise PEFormatError("optional_header_too_short")
         subsystem = struct.unpack_from("<H", data, optional + 68)[0]
     else:
